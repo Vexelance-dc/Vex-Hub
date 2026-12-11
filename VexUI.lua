@@ -260,7 +260,7 @@ local function hostFor(self)
 			local cf = make("Frame", { Name = "Children", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Y,
 				BackgroundTransparency = 1, LayoutOrder = 2 }, self._group)
 			make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, cf)
-			pad(cf, 18, 0, 0, 0)
+			-- (no indent: rows under a toggle line up with every other row)
 			self._childFrame = cf
 		end
 		return self._childFrame, self._sec, self._entry, true
@@ -278,7 +278,7 @@ local function newRow(self, title, desc, ctlW, minH)
 	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, group)
 	local hasDesc = desc ~= nil and desc ~= ""
 	local row = make("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Y, BackgroundTransparency = 1, LayoutOrder = 1 }, group)
-	make("UISizeConstraint", { MinSize = Vector2.new(0, minH or (isChild and 40 or 46)) }, row)
+	make("UISizeConstraint", { MinSize = Vector2.new(0, minH or 46) }, row)
 	local div
 	if isChild or sec._rows > 0 then
 		div = make("Frame", { Size = UDim2.new(1, -32, 0, 1), Position = UDim2.fromOffset(16, 0), BackgroundColor3 = T.line,
@@ -290,7 +290,7 @@ local function newRow(self, title, desc, ctlW, minH)
 	local pv = (minH and minH < 40) and 9 or (hasDesc and 10 or 14)
 	pad(left, 0, 0, pv, pv)
 	local titleLbl = make("TextLabel", { Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Font = Enum.Font.GothamBold,
-		TextSize = isChild and 14 or 15, TextColor3 = T.text, TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 15, TextColor3 = T.text, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, Text = tostring(title or ""), LayoutOrder = 1 }, left)
 	local subLbl
 	if desc ~= nil then
@@ -579,7 +579,7 @@ function Tab:Section(name)
 	self._n += 1
 	local holder = make("Frame", { Name = "Section", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Y, BackgroundTransparency = 1,
 		LayoutOrder = self._n, Visible = false }, self.page)
-	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, holder)
+	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, holder)
 	local lbl = make("TextLabel", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 16,
 		TextColor3 = T.text, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Bottom, Text = tostring(name),
 		LayoutOrder = 1 }, holder)
@@ -1041,7 +1041,7 @@ local function buildGui(W, opts)
 		Position = UDim2.fromOffset(94, 24), Size = UDim2.fromOffset(120, 30), TextXAlignment = Enum.TextXAlignment.Left }, body)
 
 	-- search
-	local sbox = corner(make("Frame", { Position = UDim2.fromOffset(10, 72), Size = UDim2.fromOffset(200, 37), BackgroundColor3 = T.field, BorderSizePixel = 0 }, body), 18)
+	local sbox = corner(make("Frame", { Position = UDim2.fromOffset(9, 72), Size = UDim2.fromOffset(200, 37), BackgroundColor3 = T.field, BorderSizePixel = 0 }, body), 18)
 	local sst = stroke(sbox, T.line, 1, 0.3)
 	local mag = make("Frame", { Position = UDim2.fromOffset(13, 9), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1 }, sbox)
 	do
@@ -1068,7 +1068,7 @@ local function buildGui(W, opts)
 	W._content = make("CanvasGroup", { Position = UDim2.fromOffset(236, 72), Size = UDim2.new(1, -252, 1, -86), BackgroundTransparency = 1, BorderSizePixel = 0 }, body)
 
 	-- sidebar (scrolls when there are many tabs) with the red selector pill behind the tab buttons
-	local sidebar = make("ScrollingFrame", { Position = UDim2.fromOffset(8, 118), Size = UDim2.fromOffset(204, MH - 118 - 17 - 50 - 8),
+	local sidebar = make("ScrollingFrame", { Position = UDim2.fromOffset(7, 118), Size = UDim2.fromOffset(204, MH - 118 - 62 - 8),
 		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Y }, body)
 	W._sidebar = sidebar
@@ -1080,7 +1080,7 @@ local function buildGui(W, opts)
 	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, W._list)
 
 	-- session card
-	local card = corner(make("Frame", { Position = UDim2.fromOffset(10, MH - 67), Size = UDim2.fromOffset(200, 50), BackgroundColor3 = T.white,
+	local card = corner(make("Frame", { Position = UDim2.fromOffset(9, MH - 62), Size = UDim2.fromOffset(200, 50), BackgroundColor3 = T.white,
 		BorderSizePixel = 0 }, body), 14)
 	gradient(card, Color3.fromRGB(22, 21, 25), Color3.fromRGB(13, 13, 16), 90)
 	stroke(card, T.line, 1, 0.25)
