@@ -1,19 +1,4 @@
 --!nocheck
---[[
-	VexUI  -  drop-in replacement for SlimeUI, styled like the "Vex Hub" window
-	(black sidebar + logo, search box, sliding red pill, big page title, dark rounded cards,
-	 toggles / sliders / dropdowns / toasts / mini button / resize grip).
-
-	HOW TO USE
-	  Host this file (GitHub raw etc.) and change the FIRST line of your big script to
-	      local v1 = loadstring(game:HttpGet("https://YOUR-RAW-LINK/VexUI.lua"))()
-	  or paste this whole file inline as
-	      local v1 = (function()  <this file>  end)()
-	  (the file ends with `return Lib`, so both work and only use ONE local in your big script).
-
-	Icons come from the ICONS table below (same links as your second script).
-	TAB_ICON maps a tab name to an icon key. Tabs without a match get their first letter.
-]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -38,19 +23,23 @@ local ICONS = {
 	info = drive("1s6lvalFMVjunl2aS5dTGjZ9Wr1Bhfj3z"),
 	close = drive("1q0Rr-Ql87ZRM4V2hUVA-f5VtL8cghGBR"),
 	combat = drive("17AJt6Q-XNPU06yler66W6Q4GD2Ct8XZo"),
-	automine = drive("1iqD9iz7m_CNGQBVO1bxPPq7ypHkHi1Sk"),
+	pickaxe = drive("1iqD9iz7m_CNGQBVO1bxPPq7ypHkHi1Sk"),
 	visuals = drive("1Fw0G2sFej1B0a_eS8pk9E-5YlVnWHv7e"),
 	movement = drive("1RjpQUYi9gj35A0p6HhJ_sASnB0x5jdt1"),
-	players = drive("1ChDJMekiN6DzYCMmMkDzBiJXxWI4MbVy"),
-	autofarm = drive("1boX03hBdD9t9PUEVbbfZDecmYrVFwgag"),
+	player = drive("1ChDJMekiN6DzYCMmMkDzBiJXxWI4MbVy"),
+	wood = drive("1boX03hBdD9t9PUEVbbfZDecmYrVFwgag"),
 	settings = drive("1HGHN2CzOERlgXUXV_8Uv-gXvhc2LTwGF"),
 	session = drive("1U5yyON1_ulSoFOEJMlHzCJt07FCwyd9Y"),
-	cookie = drive("1zzQtJCmV-JFRXXqKmpRKwhgzT0P2vi15"),
+	present = drive("1vWOLKkqmkU-FPugXIPHWZeaGPGg3C_lL"),
+	copy = drive("18RmIUQkV7RItESVR7kI_fviauxpNKAaq"),
+	plant = drive("1YlbLDy3-sVqtL50CY7rQn11zvp9F1t8k"),
+	feather = drive("15BjjYZtoman6H_0dC9VXj76qGZXRLFj7"),
+	hammer = drive("1vZl0bmIcfr38mlcEkBewjdZt0mBGLJKs"),
 }
 local TAB_ICON = {
-	Event = "cookie", Combat = "combat", Resources = "automine", Collection = "autofarm",
-	Crops = "autofarm", Flutters = "visuals", Crafting = "automine", ["Copy Build"] = "autofarm",
-	Premium = "crown", Movement = "movement", Player = "players", Fun = "players", Settings = "settings",
+	Event = "present", Combat = "combat", Resources = "pickaxe", Collection = "wood",
+	Crops = "plant", Flutters = "feather", Crafting = "hammer", ["Copy Build"] = "copy",
+	Premium = "crown", Movement = "movement", Player = "player", Fun = "players", Settings = "settings",
 }
 
 ---------------------------------------------------------------------
