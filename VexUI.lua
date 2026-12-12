@@ -39,7 +39,7 @@ local ICONS = {
 local TAB_ICON = {
 	Event = "present", Combat = "combat", Resources = "pickaxe", Collection = "wood",
 	Crops = "plant", Flutters = "feather", Crafting = "hammer", ["Copy Build"] = "copy",
-	Premium = "crown", Movement = "movement", Player = "player", Fun = "players", Settings = "settings",
+	Premium = "crown", Movement = "movement", Player = "player", Fun = "visuals", Settings = "settings",
 }
 
 ---------------------------------------------------------------------
@@ -1119,27 +1119,25 @@ local function buildGui(W, opts)
 		if acc >= 1 then acc = 0 clock.Text = fmtTime(os.clock() - W._start) end
 	end))
 
-	-- dropdown layer
 	W._overlay = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 50 }, body)
 	W._catcher = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 1, Visible = false }, W._overlay)
 	W._catcher.Activated:Connect(function() W:_closePopup() end)
 
-	-- resize grip: a thin white curve OUTSIDE the bottom-right corner, with a gap (same as the old Vex Hub).
-	-- It lives in the ScreenGui (the window clips its own children) and follows the window's corner every frame.
-	local gripRoot = make("Frame", { Name = "GripRoot", Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 }, gui)
-	local gripScale = make("UIScale", { Scale = 1 }, gripRoot)
-	local gbox = make("Frame", { Position = UDim2.fromOffset(-20, -20), Size = UDim2.fromOffset(34, 34), BackgroundTransparency = 1,
-		ClipsDescendants = true, ZIndex = 5 }, gripRoot)
-	local ring = make("Frame", { Position = UDim2.fromOffset(-28, -28), Size = UDim2.fromOffset(56, 56), BackgroundTransparency = 1, ZIndex = 5 }, gbox)
+	local twin = make("Frame", { Name = "GripHost", AnchorPoint = main.AnchorPoint, Position = main.Position,
+		Size = UDim2.fromOffset(MW, MH), BackgroundTransparency = 1 }, gui)
+	local twinScale = make("UIScale", { Scale = 1 }, twin)
+	local gbox = make("Frame", { Position = UDim2.new(1, -20, 1, -20), Size = UDim2.fromOffset(34, 34),
+		BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 5 }, twin)
+	local ring = make("Frame", { Position = UDim2.fromOffset(-28, -28), Size = UDim2.fromOffset(56, 56),
+		BackgroundTransparency = 1, ZIndex = 5 }, gbox)
 	corner(ring, 28)
 	local rs = stroke(ring, T.white, 2, 0.15)
-	local grip = make("TextButton", { Position = UDim2.fromOffset(-12, -12), Size = UDim2.fromOffset(36, 36), BackgroundTransparency = 1, Text = "",
-		AutoButtonColor = false, ZIndex = 6 }, gripRoot)
+	local grip = make("TextButton", { Position = UDim2.new(1, -12, 1, -12), Size = UDim2.fromOffset(36, 36),
+		BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 6 }, twin)
 	track(RunService.RenderStepped:Connect(function()
-		local p, s = main.AbsolutePosition, main.AbsoluteSize
-		gripRoot.Position = UDim2.fromOffset(p.X + s.X, p.Y + s.Y)
-		gripScale.Scale = W._scale.Scale
-		gripRoot.Visible = W._shown and not W._minimized and W._pop.Value >= 0.999
+		twin.Position = main.Position
+		twinScale.Scale = W._scale.Scale
+		twin.Visible = W._shown and not W._minimized and W._pop.Value >= 0.999
 	end))
 	grip.MouseEnter:Connect(function() tween(rs, 0.12, { Transparency = 0 }) end)
 	grip.MouseLeave:Connect(function() tween(rs, 0.12, { Transparency = 0.15 }) end)
