@@ -35,12 +35,11 @@ local ICONS = {
 	plant = drive("1YlbLDy3-sVqtL50CY7rQn11zvp9F1t8k"),
 	feather = drive("15BjjYZtoman6H_0dC9VXj76qGZXRLFj7"),
 	hammer = drive("1vZl0bmIcfr38mlcEkBewjdZt0mBGLJKs"),
-	cookie = drive("1zzQtJCmV-JFRXXqKmpRKwhgzT0P2vi15"),
 }
 local TAB_ICON = {
-	Event = "present", ["Cookie Factory"] = "cookie", Combat = "combat", Resources = "pickaxe", Collection = "wood",
+	Event = "present", Combat = "combat", Resources = "pickaxe", Collection = "wood",
 	Crops = "plant", Flutters = "feather", Crafting = "hammer", ["Copy Build"] = "copy",
-	Premium = "crown", Movement = "movement", Player = "player", Fun = "visuals", Settings = "settings",
+	Premium = "crown", Movement = "movement", Player = "player", Fun = "players", Settings = "settings",
 }
 
 ---------------------------------------------------------------------
@@ -170,8 +169,9 @@ end
 local toastGui, toastHolder, toastN = nil, nil, 0
 local function ensureToasts()
 	if toastGui and toastGui.Parent then return toastHolder end
-	toastGui = make("ScreenGui", { Name = "VexHubToasts", OnTopOfCoreBlur = true, ResetOnSpawn = false, DisplayOrder = 2000000001,
+	toastGui = make("ScreenGui", { Name = "VexHubToasts", ResetOnSpawn = false, DisplayOrder = 2147483647,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true })
+	pcall(function() toastGui.OnTopOfCoreBlur = true end)
 	mountGui(toastGui)
 	toastHolder = make("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -16, 1, -16),
 		Size = UDim2.fromOffset(360, 440), BackgroundTransparency = 1 }, toastGui)
@@ -927,21 +927,23 @@ function Window:_show(on)
 		self.Visible = true
 		main.Visible = true
 		main.GroupTransparency = 1
+		-- put the sidebar list back exactly where it was before the window was hidden
+		local sb, keep = self._sidebar, self._sbPos
+		if sb and keep then
+			task.spawn(function()
+				for _ = 1, 3 do
+					RunService.Heartbeat:Wait()
+					if sb.Parent then sb.CanvasPosition = keep end
+				end
+			end)
+		end
 		self._pop.Value = 0.85
 		tween(main, 0.3, { GroupTransparency = 0 })
 		tweenE(self._pop, 0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Value = 1 })
 		self._stGrad.Rotation = -135
 		tweenE(self._stGrad, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { Rotation = 45 })
-		local pos = self._sbPos
-		if pos then   -- put the tab list back exactly where it was
-			for _, d in ipairs({ 0, 0.05, 0.2, 0.6 }) do
-				task.delay(d, function()
-					if self._shown and not self.Destroyed then self._sidebar.CanvasPosition = pos end
-				end)
-			end
-		end
 	else
-		self._sbPos = self._sidebar.CanvasPosition
+		self._sbPos = self._sidebar and self._sidebar.CanvasPosition or nil     -- remember the list position
 		self.Visible = false
 		self:_closePopup()
 		tweenE(main, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { GroupTransparency = 1 })
@@ -992,8 +994,9 @@ local function buildGui(W, opts)
 	local first, rest = title:match("^(%S+)%s*(.*)$")
 	local brandText = string.format('<font color="#E22030">%s</font> <font color="#FFFFFF">%s</font>', first or title, rest or "")
 
-	local gui = make("ScreenGui", { Name = "VexHubUI", OnTopOfCoreBlur = true, ResetOnSpawn = false, DisplayOrder = 2000000000,
+	local gui = make("ScreenGui", { Name = "VexHubUI", ResetOnSpawn = false, DisplayOrder = 2147483646,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true })
+	pcall(function() gui.OnTopOfCoreBlur = true end)      -- stays above the Roblox menu's dark blur
 	W.Gui = gui
 	local main = make("CanvasGroup", { Name = "Main", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(MW, MH), BackgroundTransparency = 1, BorderSizePixel = 0, GroupTransparency = 1 }, gui)
@@ -1096,7 +1099,7 @@ local function buildGui(W, opts)
 	stroke(W._selector, T.red, 1.2, 0.15)
 	W._list = make("Frame", { Position = UDim2.fromOffset(2, 2), Size = UDim2.fromOffset(200, 0), AutomaticSize = Y, BackgroundTransparency = 1 }, sidebar)
 	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, W._list)
-	pad(W._list, 0, 0, 0, 6)
+	make("Frame", { Name = "EndPad", Size = UDim2.fromOffset(200, 6), BackgroundTransparency = 1, LayoutOrder = 100000 }, W._list)
 
 	-- session card
 	local card = corner(make("Frame", { Position = UDim2.fromOffset(9, MH - 62), Size = UDim2.fromOffset(200, 50), BackgroundColor3 = T.white,
@@ -1121,30 +1124,25 @@ local function buildGui(W, opts)
 	W._catcher = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 1, Visible = false }, W._overlay)
 	W._catcher.Activated:Connect(function() W:_closePopup() end)
 
-	-- resize grip: curve OUTSIDE the window (8px gap), follows the window corner
-	local gbox = make("Frame", { Name = "GripCurve", BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 5,
-		Size = UDim2.fromOffset(34, 34), Visible = false }, gui)
+	-- resize grip: a thin white curve OUTSIDE the bottom-right corner, with a gap (same as the old Vex Hub).
+	-- It lives in the ScreenGui (the window clips its own children) and follows the window's corner every frame.
+	local gripRoot = make("Frame", { Name = "GripRoot", Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 }, gui)
+	local gripScale = make("UIScale", { Scale = 1 }, gripRoot)
+	local gbox = make("Frame", { Position = UDim2.fromOffset(-20, -20), Size = UDim2.fromOffset(34, 34), BackgroundTransparency = 1,
+		ClipsDescendants = true, ZIndex = 5 }, gripRoot)
 	local ring = make("Frame", { Position = UDim2.fromOffset(-28, -28), Size = UDim2.fromOffset(56, 56), BackgroundTransparency = 1, ZIndex = 5 }, gbox)
-	local ringCorner = make("UICorner", { CornerRadius = UDim.new(0, 28) }, ring)
+	corner(ring, 28)
 	local rs = stroke(ring, T.white, 2, 0.15)
-	local grip = make("TextButton", { BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 6,
-		Size = UDim2.fromOffset(36, 36), Visible = false }, gui)
+	local grip = make("TextButton", { Position = UDim2.fromOffset(-12, -12), Size = UDim2.fromOffset(36, 36), BackgroundTransparency = 1, Text = "",
+		AutoButtonColor = false, ZIndex = 6 }, gripRoot)
+	track(RunService.RenderStepped:Connect(function()
+		local p, s = main.AbsolutePosition, main.AbsoluteSize
+		gripRoot.Position = UDim2.fromOffset(p.X + s.X, p.Y + s.Y)
+		gripScale.Scale = W._scale.Scale
+		gripRoot.Visible = W._shown and not W._minimized and W._pop.Value >= 0.999
+	end))
 	grip.MouseEnter:Connect(function() tween(rs, 0.12, { Transparency = 0 }) end)
 	grip.MouseLeave:Connect(function() tween(rs, 0.12, { Transparency = 0.15 }) end)
-	track(RunService.RenderStepped:Connect(function()
-		local vis = W._shown and main.Visible and W._pop.Value >= 0.999
-		gbox.Visible, grip.Visible = vis, vis
-		if not vis then return end
-		local k = W._scale.Scale
-		local c = main.AbsolutePosition + main.AbsoluteSize
-		gbox.Position = UDim2.fromOffset(c.X - 20 * k, c.Y - 20 * k)
-		gbox.Size = UDim2.fromOffset(34 * k, 34 * k)
-		ring.Position = UDim2.fromOffset(-28 * k, -28 * k)
-		ring.Size = UDim2.fromOffset(56 * k, 56 * k)
-		ringCorner.CornerRadius = UDim.new(0, 28 * k)
-		grip.Position = UDim2.fromOffset(c.X - 12 * k, c.Y - 12 * k)
-		grip.Size = UDim2.fromOffset(36 * k, 36 * k)
-	end))
 	do
 		local resizing, rStart, k0
 		grip.InputBegan:Connect(function(i)
@@ -1157,8 +1155,15 @@ local function buildGui(W, opts)
 			if resizing and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 				local d = i.Position - rStart
 				local w, h = MW * k0, MH * k0
+				local before = W._scale.Scale
 				W._k = k0 * (((w + d.X) / w + (h + d.Y) / h) / 2)
 				W:_applyScale()
+				-- the window is anchored by its center: shift it so the TOP-LEFT corner stays where it is
+				local ds = W._scale.Scale - before
+				if ds ~= 0 then
+					local pos = main.Position
+					main.Position = UDim2.new(pos.X.Scale, pos.X.Offset + MW * ds / 2, pos.Y.Scale, pos.Y.Offset + MH * ds / 2)
+				end
 			end
 		end))
 		track(UserInputService.InputEnded:Connect(function(i)
@@ -1210,7 +1215,7 @@ function Lib:CreateWindow(opts)
 	end)
 	local W = setmetatable({ Tabs = {}, _byName = {}, Destroyed = false, Visible = true, Flags = Lib.Flags, Options = Lib.Options,
 		_conns = {}, _start = os.clock(), _pg = 0, _gen = 0, _swGen = 0, _selGen = 0, _k = 1, _shown = false, _minimized = false,
-		_keyName = (typeof(opts.ToggleKey) == "EnumItem" and opts.ToggleKey.Name) or "K" }, Window)
+		_keyName = (typeof(opts.ToggleKey) == "EnumItem" and opts.ToggleKey.Name) or "RightShift" }, Window)
 	buildGui(W, opts)
 
 	if opts.SettingsTab then
