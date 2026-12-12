@@ -954,6 +954,14 @@ function Window:_minimize(min)
 	end
 end
 
+-- lets the hub change the key that hides / shows the window
+function Window:SetMenuKey(name)
+	if typeof(name) == "EnumItem" then name = name.Name end
+	if type(name) == "string" and pcall(function() return Enum.KeyCode[name] end) and Enum.KeyCode[name] ~= nil then
+		self._keyName = name
+	end
+end
+
 function Window:Destroy()
 	if self.Destroyed then return end
 	self.Destroyed = true
@@ -1184,11 +1192,7 @@ function Lib:CreateWindow(opts)
 		local st = W:Tab("Settings", "settings", "Interface, config and tools")
 		st.Order = 1e6
 		rawset(W, "SettingsTab", st)
-		st:Section("Interface")
-		st:Keybind({ Name = "Menu Keybind", Description = "Hides or shows the window. Click, then press a key (Esc cancels).",
-			Default = W._keyName, Flag = "Vex/MenuKey", Callback = function(v) W._keyName = v end })
-		st:Slider({ Name = "UI Scale", Description = "Size of the window (you can also drag the corner).", Min = 0.6, Max = 1.3, Increment = 0.05,
-			Default = 1, Flag = "Vex/UIScale", Callback = function(v) W._k = v W:_applyScale() end })
+		-- (empty on purpose: the hub script fills this tab)
 	end
 	pcall(function() getgenv().VexHubWindow = W end)
 	return W
