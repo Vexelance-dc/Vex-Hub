@@ -923,7 +923,16 @@ function Window:_applyScale()
 	local lo, hi = self:_bounds()
 	self._k = math.clamp(self._k, lo, hi)
 	self._kTarget = math.clamp(self._kTarget or self._k, lo, hi)
-	self._scale.Scale = self._k * self._pop.Value
+	-- the frame gets a whole-pixel size, the content is scaled to exactly fill it
+	local s = self._k * self._pop.Value
+	local w = math.max(1, math.floor(MW * s + 0.5))
+	s = w / MW
+	local h = math.max(1, math.floor(MH * s + 0.5))
+	self._scale.Scale = s
+	self._main.Size = UDim2.fromOffset(w, h)
+	if self._mainCorner then
+		self._mainCorner.CornerRadius = UDim.new(0, math.floor(RAD * s + 0.5))
+	end
 	return lo, hi
 end
 
@@ -1012,13 +1021,14 @@ local function buildGui(W, opts)
 		Size = UDim2.fromOffset(MW, MH), BackgroundTransparency = 1, BorderSizePixel = 0, GroupTransparency = 1 }, gui)
 	corner(main, RAD)
 	W._main = main
-	W._scale = make("UIScale", { Scale = 1 }, main)
+	W._mainCorner = main:FindFirstChildOfClass("UICorner")
 	W._pop = Instance.new("NumberValue")
 	W._pop.Value = 1
 	track(W._pop.Changed:Connect(function() W:_applyScale() end))
 	W._stGrad = borderGradient(stroke(main, T.red, 2, 0), 45)
 
-	local body = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = T.white, BorderSizePixel = 0 }, main)
+	local body = make("Frame", { Size = UDim2.fromOffset(MW, MH), BackgroundColor3 = T.white, BorderSizePixel = 0 }, main)
+	W._scale = make("UIScale", { Scale = 1 }, body)      -- scales the CONTENT, the window frame below is sized in real pixels
 	corner(body, RAD)
 	gradient(body, Color3.fromRGB(21, 21, 25), Color3.fromRGB(15, 15, 18), 135)
 	make("Frame", { Size = UDim2.fromOffset(SIDE_W, MH), BackgroundColor3 = T.side, BorderSizePixel = 0 }, body)
@@ -1246,7 +1256,7 @@ function Lib:CreateWindow(opts)
 	end)
 	local W = setmetatable({ Tabs = {}, _byName = {}, Destroyed = false, Visible = true, Flags = Lib.Flags, Options = Lib.Options,
 		_conns = {}, _start = os.clock(), _pg = 0, _gen = 0, _swGen = 0, _selGen = 0, _k = 1, _kTarget = 1, _shown = false, _minimized = false,
-		_keyName = (typeof(opts.ToggleKey) == "EnumItem" and opts.ToggleKey.Name) or "RightShift" }, Window)
+		_keyName = (typeof(opts.ToggleKey) == "EnumItem" and opts.ToggleKey.Name) or "K" }, Window)
 	buildGui(W, opts)
 
 	if opts.SettingsTab then
@@ -1262,12 +1272,59 @@ end
 ---------------------------------------------------------------------
 -- Key verification window (yields until unlocked; returns true / false)
 ---------------------------------------------------------------------
+
+---------------------------------------------------------------------
+-- Session (kept in `shared` for this run AND in VexHub/session.json so a rejoin doesn't ask for the key again)
+---------------------------------------------------------------------
+local SESSION_FILE = "VexHub/session.json"
+
+-- seconds left on the session (0 = none). Reads the saved file when `shared` is empty (after a rejoin).
+local function vexSessionLeft()
+	local left = (shared.VexSessionExpiry or 0) - os.time()
+	if left > 0 then return left end
+	if readfile and isfile then
+		local ok, data = pcall(function()
+			if isfile(SESSION_FILE) then return HttpService:JSONDecode(readfile(SESSION_FILE)) end
+		end)
+		if ok and type(data) == "table" and tonumber(data.Expiry) then
+			local l = tonumber(data.Expiry) - os.time()
+			if l > 0 then
+				shared.VexSessionExpiry = tonumber(data.Expiry)
+				return l
+			end
+		end
+	end
+	return 0
+end
+
+local function vexSessionSave(expiry)
+	shared.VexSessionExpiry = expiry
+	if writefile then
+		pcall(function()
+			if makefolder and isfolder and not isfolder("VexHub") then makefolder("VexHub") end
+			writefile(SESSION_FILE, HttpService:JSONEncode({ Expiry = expiry }))
+		end)
+	end
+end
+
+-- ends the session everywhere: the password is asked again next time
+function Lib:ClearSession()
+	shared.VexSessionExpiry = 0
+	pcall(function()
+		if delfile and isfile and isfile(SESSION_FILE) then
+			delfile(SESSION_FILE)
+		elseif writefile then
+			writefile(SESSION_FILE, HttpService:JSONEncode({ Expiry = 0 }))
+		end
+	end)
+end
+
 function Lib:KeyGate(opts)
 	opts = opts or {}
 	local PASSWORD = trim(opts.Password)
 	local SECONDS = tonumber(opts.SessionSeconds) or 5 * 3600
 	local INVITE = trim(opts.Discord)
-	if (shared.VexSessionExpiry or 0) - os.time() > 0 then return true end   -- session still valid
+	if vexSessionLeft() > 0 then return true end   -- session still valid (this run, or saved before a rejoin)
 
 	local W, H, DIV_X, RX, RW = 580, 250, 220, 238, 322
 	local BLACK = Color3.fromRGB(10, 10, 12)
@@ -1549,7 +1606,7 @@ function Lib:KeyGate(opts)
 		if busy or finished then return end
 		if PASSWORD ~= "" and trim(real):lower() == PASSWORD:lower() then
 			busy = true
-			shared.VexSessionExpiry = os.time() + SECONDS
+			vexSessionSave(os.time() + SECONDS)
 			tween(inStroke, 0.15, { Color = GREEN })
 			toast("ok", "Access Granted!", "Welcome! No password needed for " .. fmtNum(SECONDS / 3600) .. " hours.", 6)
 			real = ""
