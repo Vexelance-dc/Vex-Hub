@@ -35,6 +35,11 @@ local ICONS = {
 	plant = drive("1YlbLDy3-sVqtL50CY7rQn11zvp9F1t8k"),
 	feather = drive("15BjjYZtoman6H_0dC9VXj76qGZXRLFj7"),
 	hammer = drive("1vZl0bmIcfr38mlcEkBewjdZt0mBGLJKs"),
+    lock = drive("1t5l43sjhOsBCJaPiggEb8XI-rspjxcUr"),
+	eyeOpen = drive("1Fw0G2sFej1B0a_eS8pk9E-5YlVnWHv7e"),
+	eyeCrossed = drive("1coVBAueONjz7e5XOH9U5qpjiHWWsR8wv"),
+	unlock = drive("1xqEomFdxmu5CA-009eeeCXFNMVLQYoN4"),
+	discord = "",   -- put a Discord icon link here if you have one
 }
 local TAB_ICON = {
 	Event = "present", Combat = "combat", Resources = "pickaxe", Collection = "wood",
@@ -906,13 +911,18 @@ function Window:LoadConfig(name)
 	return true
 end
 
-function Window:_applyScale()
+function Window:_bounds()
 	local cam = Workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
 	local fit = math.min((vp.X - 24) / MW, (vp.Y - 24) / MH)
 	local hi = math.max(0.4, math.min(1.3, fit))
-	local lo = math.min(0.6, hi)
+	return math.min(0.6, hi), hi
+end
+
+function Window:_applyScale()
+	local lo, hi = self:_bounds()
 	self._k = math.clamp(self._k, lo, hi)
+	self._kTarget = math.clamp(self._kTarget or self._k, lo, hi)
 	self._scale.Scale = self._k * self._pop.Value
 	return lo, hi
 end
@@ -1047,6 +1057,7 @@ local function buildGui(W, opts)
 				local d = i.Position - ds
 				local av = gui.AbsoluteSize
 				main.Position = UDim2.new(sp.X.Scale + d.X / av.X, sp.X.Offset, sp.Y.Scale + d.Y / av.Y, sp.Y.Offset)
+				if W._syncGrip then W._syncGrip() end
 			end
 		end))
 		track(UserInputService.InputEnded:Connect(function(i)
@@ -1116,7 +1127,11 @@ local function buildGui(W, opts)
 	local acc = 0
 	track(RunService.Heartbeat:Connect(function(dt)
 		acc += dt
-		if acc >= 1 then acc = 0 clock.Text = fmtTime(os.clock() - W._start) end
+		if acc >= 1 then
+			acc = 0
+			local left = (shared.VexSessionExpiry or 0) - os.time()
+			clock.Text = left > 0 and fmtTime(left) or fmtTime(os.clock() - W._start)
+		end
 	end))
 
 	W._overlay = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 50 }, body)
@@ -1134,38 +1149,56 @@ local function buildGui(W, opts)
 	local rs = stroke(ring, T.white, 2, 0.15)
 	local grip = make("TextButton", { Position = UDim2.new(1, -12, 1, -12), Size = UDim2.fromOffset(36, 36),
 		BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 6 }, twin)
-	track(RunService.RenderStepped:Connect(function()
+	-- copies the window's position / scale onto the grip host (every frame AND right after the window moves)
+	local function syncGrip()
 		twin.Position = main.Position
 		twinScale.Scale = W._scale.Scale
 		twin.Visible = W._shown and not W._minimized and W._pop.Value >= 0.999
-	end))
+	end
+	W._syncGrip = syncGrip
 	grip.MouseEnter:Connect(function() tween(rs, 0.12, { Transparency = 0 }) end)
 	grip.MouseLeave:Connect(function() tween(rs, 0.12, { Transparency = 0.15 }) end)
 	do
-		local resizing, rStart, k0
+		local resizing, rStart, k0 = false, nil, 1
 		grip.InputBegan:Connect(function(i)
 			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 				resizing, rStart, k0 = true, i.Position, W._k
+				W._kTarget = W._k
 				W:_closePopup()
 			end
 		end)
+		-- the mouse only chooses the TARGET size
 		track(UserInputService.InputChanged:Connect(function(i)
 			if resizing and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 				local d = i.Position - rStart
 				local w, h = MW * k0, MH * k0
-				local before = W._scale.Scale
-				W._k = k0 * (((w + d.X) / w + (h + d.Y) / h) / 2)
-				W:_applyScale()
-				-- the window is anchored by its center: shift it so the TOP-LEFT corner stays where it is
-				local ds = W._scale.Scale - before
-				if ds ~= 0 then
-					local pos = main.Position
-					main.Position = UDim2.new(pos.X.Scale, pos.X.Offset + MW * ds / 2, pos.Y.Scale, pos.Y.Offset + MH * ds / 2)
-				end
+				local lo, hi = W:_bounds()
+				W._kTarget = math.clamp(k0 * (((w + d.X) / w + (h + d.Y) / h) / 2), lo, hi)
 			end
 		end))
 		track(UserInputService.InputEnded:Connect(function(i)
 			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then resizing = false end
+		end))
+
+		-- ONE per-frame step: ease toward the target, keep the top-left corner fixed, sync the grip
+		local function stepTo(newK)
+			local before = W._scale.Scale
+			W._k = newK
+			W:_applyScale()
+			local ds = W._scale.Scale - before
+			if ds ~= 0 then
+				local pos = main.Position
+				main.Position = UDim2.new(pos.X.Scale, pos.X.Offset + MW * ds / 2, pos.Y.Scale, pos.Y.Offset + MH * ds / 2)
+			end
+		end
+		track(RunService.RenderStepped:Connect(function(dt)
+			local diff = W._kTarget - W._k
+			if math.abs(diff) > 0.0005 then
+				stepTo(W._k + diff * math.min(1, dt * 28))
+			elseif diff ~= 0 then
+				stepTo(W._kTarget)
+			end
+			syncGrip()
 		end))
 	end
 
@@ -1212,7 +1245,7 @@ function Lib:CreateWindow(opts)
 		if old and not old.Destroyed then old:Destroy() end
 	end)
 	local W = setmetatable({ Tabs = {}, _byName = {}, Destroyed = false, Visible = true, Flags = Lib.Flags, Options = Lib.Options,
-		_conns = {}, _start = os.clock(), _pg = 0, _gen = 0, _swGen = 0, _selGen = 0, _k = 1, _shown = false, _minimized = false,
+		_conns = {}, _start = os.clock(), _pg = 0, _gen = 0, _swGen = 0, _selGen = 0, _k = 1, _kTarget = 1, _shown = false, _minimized = false,
 		_keyName = (typeof(opts.ToggleKey) == "EnumItem" and opts.ToggleKey.Name) or "RightShift" }, Window)
 	buildGui(W, opts)
 
@@ -1224,6 +1257,340 @@ function Lib:CreateWindow(opts)
 	end
 	pcall(function() getgenv().VexHubWindow = W end)
 	return W
+end
+
+---------------------------------------------------------------------
+-- Key verification window (yields until unlocked; returns true / false)
+---------------------------------------------------------------------
+function Lib:KeyGate(opts)
+	opts = opts or {}
+	local PASSWORD = trim(opts.Password)
+	local SECONDS = tonumber(opts.SessionSeconds) or 5 * 3600
+	local INVITE = trim(opts.Discord)
+	if (shared.VexSessionExpiry or 0) - os.time() > 0 then return true end   -- session still valid
+
+	local W, H, DIV_X, RX, RW = 580, 250, 220, 238, 322
+	local BLACK = Color3.fromRGB(10, 10, 12)
+	local FIELD = Color3.fromRGB(20, 20, 24)
+	local FIELD_BRD = Color3.fromRGB(68, 68, 76)
+	local BTN_DARK = Color3.fromRGB(22, 22, 26)
+	local GREEN = Color3.fromRGB(80, 220, 120)
+	local brandText = '<font color="#E22030">Vex</font> <font color="#FFFFFF">Hub</font>'
+
+	local conns, result, finished = {}, false, false
+	local done = Instance.new("BindableEvent")
+	local function track(c) conns[#conns + 1] = c return c end
+
+	local gui = make("ScreenGui", { Name = "VexHubLogin", ResetOnSpawn = false, DisplayOrder = 2147483646,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true })
+	pcall(function() gui.OnTopOfCoreBlur = true end)
+	mountGui(gui)
+
+	local win = make("CanvasGroup", { Name = "Login", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(W, H), BackgroundTransparency = 1, BorderSizePixel = 0, GroupTransparency = 1 }, gui)
+	corner(win, 14)
+	local bg = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = T.white, BorderSizePixel = 0 }, win)
+	corner(bg, 14)
+	gradient(bg, Color3.fromRGB(17, 17, 20), BLACK, 90)
+	local strokeGrad = borderGradient(stroke(win, T.red, 1.6, 0), 45)
+
+	local uiScale = make("UIScale", {}, win)
+	local pop = Instance.new("NumberValue")
+	pop.Value = 0.85
+	local function rescale()
+		local cam = Workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		uiScale.Scale = math.clamp(math.min((vp.X - 30) / W, (vp.Y - 30) / H, 1), 0.45, 1) * pop.Value
+	end
+	rescale()
+	track(pop.Changed:Connect(rescale))
+	if Workspace.CurrentCamera then
+		track(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale))
+	end
+
+	local function finish(ok)
+		if finished then return end
+		finished = true
+		tweenE(win, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { GroupTransparency = 1 })
+		tweenE(pop, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { Value = 0.92 })
+		task.delay(0.22, function()
+			for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+			pcall(function() gui:Destroy() end)
+			result = ok
+			done:Fire()
+		end)
+	end
+
+	-- drag area + close button
+	local top = make("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1 }, win)
+	do
+		local dragging, ds, sp
+		top.InputBegan:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+				dragging, ds, sp = true, i.Position, win.Position
+			end
+		end)
+		track(UserInputService.InputChanged:Connect(function(i)
+			if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+				local d = i.Position - ds
+				local av = gui.AbsoluteSize
+				win.Position = UDim2.new(sp.X.Scale + d.X / av.X, sp.X.Offset, sp.Y.Scale + d.Y / av.Y, sp.Y.Offset)
+			end
+		end))
+		track(UserInputService.InputEnded:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
+		end))
+	end
+	local btnClose = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10),
+		Size = UDim2.fromOffset(26, 26), BackgroundColor3 = BTN_DARK, Text = "X", Font = Enum.Font.GothamBold,
+		TextSize = 13, TextColor3 = T.white, AutoButtonColor = false }, top)
+	corner(btnClose, 6)
+	stroke(btnClose, Color3.fromRGB(58, 58, 66), 1, 0.2)
+	btnClose.MouseEnter:Connect(function() tween(btnClose, 0.1, { BackgroundColor3 = T.redDeep }) end)
+	btnClose.MouseLeave:Connect(function() tween(btnClose, 0.1, { BackgroundColor3 = BTN_DARK }) end)
+	press(btnClose, 1.12, 0.88)
+	btnClose.Activated:Connect(function()
+		toast("info", "UI Closed", "Vex Hub was not loaded.", 4)
+		finish(false)
+	end)
+
+	-- LEFT: logo + brand, divider
+	local logo = make("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(DIV_X / 2, 50),
+		Size = UDim2.fromOffset(130, 100), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit }, win)
+	setIcon(logo, "logo")
+	make("TextLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(DIV_X / 2, 158),
+		Size = UDim2.fromOffset(200, 40), BackgroundTransparency = 1, RichText = true, Font = Enum.Font.GothamBlack,
+		TextSize = 34, Text = brandText }, win)
+	make("Frame", { Position = UDim2.fromOffset(DIV_X, 36), Size = UDim2.fromOffset(1, H - 72),
+		BackgroundColor3 = T.red, BackgroundTransparency = 0.35, BorderSizePixel = 0 }, win)
+
+	-- RIGHT section
+	local right = make("Frame", { Position = UDim2.fromOffset(RX, 0), Size = UDim2.fromOffset(RW, H), BackgroundTransparency = 1 }, win)
+
+	local function spaced(s)
+		local words = {}
+		for w in s:gmatch("%S+") do
+			words[#words + 1] = (w:gsub("(.)", "%1 "):gsub(" $", ""))
+		end
+		return table.concat(words, "   ")
+	end
+	local heading = make("Frame", { Position = UDim2.fromOffset(0, 40), Size = UDim2.fromOffset(RW, 20), BackgroundTransparency = 1 }, right)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, heading)
+	make("Frame", { Size = UDim2.fromOffset(26, 1), BackgroundColor3 = T.red, BackgroundTransparency = 0.2, BorderSizePixel = 0, LayoutOrder = 1 }, heading)
+	make("TextLabel", { Size = UDim2.fromOffset(0, 20), AutomaticSize = X, BackgroundTransparency = 1, Font = Enum.Font.GothamBold,
+		TextSize = 12, TextColor3 = T.red, Text = spaced("KEY VERIFICATION"), LayoutOrder = 2 }, heading)
+	make("Frame", { Size = UDim2.fromOffset(26, 1), BackgroundColor3 = T.red, BackgroundTransparency = 0.2, BorderSizePixel = 0, LayoutOrder = 3 }, heading)
+
+	local subtitle = make("TextLabel", { Position = UDim2.fromOffset(0, 66), Size = UDim2.fromOffset(RW, 16), BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = Color3.fromRGB(160, 156, 170), Text = "Enter the key to access the hub." }, right)
+
+	-- key box
+	local inputFrame = make("Frame", { Position = UDim2.fromOffset(0, 96), Size = UDim2.fromOffset(RW, 40),
+		BackgroundColor3 = FIELD, BorderSizePixel = 0 }, right)
+	corner(inputFrame, 8)
+	local inStroke = stroke(inputFrame, FIELD_BRD, 1, 0.1)
+	local keyImg = make("ImageLabel", { Position = UDim2.fromOffset(12, 10), Size = UDim2.fromOffset(20, 20),
+		BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit }, inputFrame)
+	setIcon(keyImg, "lock")
+	local box = make("TextBox", { Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -82, 1, 0), BackgroundTransparency = 1,
+		Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = T.text, PlaceholderText = "Enter key...",
+		PlaceholderColor3 = Color3.fromRGB(120, 116, 130), Text = "", TextXAlignment = Enum.TextXAlignment.Left,
+		ClearTextOnFocus = false }, inputFrame)
+	local eye = make("ImageButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(26, 26), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit,
+		AutoButtonColor = false }, inputFrame)
+	press(eye, 1.12, 0.88)
+	box.Focused:Connect(function() tween(inStroke, 0.12, { Color = Color3.fromRGB(150, 36, 48) }) end)
+	box.FocusLost:Connect(function() tween(inStroke, 0.12, { Color = FIELD_BRD }) end)
+
+	-- password masking (the real value is kept in `real`)
+	local real, shown, updating = "", false, false
+	local BULLET = "•"
+	local eyeAssets = {}
+	local function updateEye()
+		local want = shown and eyeAssets.open or eyeAssets.crossed
+		if want then
+			eye.Image, eye.ImageTransparency = want, 0
+		elseif eyeAssets.open then
+			eye.Image, eye.ImageTransparency = eyeAssets.open, shown and 0 or 0.55
+		end
+	end
+	task.spawn(function()
+		eyeAssets.open = resolveIcon("eyeOpen")
+		eyeAssets.crossed = resolveIcon("eyeCrossed")
+		if eye.Parent then updateEye() end
+	end)
+	local function render()
+		updating = true
+		box.Text = shown and real or string.rep(BULLET, utf8.len(real) or 0)
+		updating = false
+		updateEye()
+	end
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		if updating then return end
+		if shown then
+			real = box.Text
+		else
+			local old, new, idx = {}, {}, 0
+			for _, cp in utf8.codes(real) do old[#old + 1] = utf8.char(cp) end
+			local okc = pcall(function()
+				for _, cp in utf8.codes(box.Text) do
+					local ch = utf8.char(cp)
+					if ch == BULLET then
+						idx += 1
+						new[#new + 1] = old[idx] or ""
+					else
+						new[#new + 1] = ch
+					end
+				end
+			end)
+			if okc then real = table.concat(new) end
+			render()
+		end
+	end)
+	eye.Activated:Connect(function()
+		shown = not shown
+		render()
+	end)
+	render()
+
+	-- Unlock button
+	local unlock = make("TextButton", { Position = UDim2.fromOffset(0, 146), Size = UDim2.fromOffset(RW, 40),
+		BackgroundColor3 = T.white, Text = "", AutoButtonColor = false }, right)
+	corner(unlock, 8)
+	gradient(unlock, Color3.fromRGB(206, 34, 50), Color3.fromRGB(128, 16, 28), 90)
+	stroke(unlock, Color3.fromRGB(255, 96, 106), 1, 0.65)
+	local unlockRow = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, unlock)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, unlockRow)
+	make("TextLabel", { Size = UDim2.fromOffset(0, 20), AutomaticSize = X, BackgroundTransparency = 1, Text = "Unlock",
+		Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = T.white, ZIndex = 2, LayoutOrder = 1 }, unlockRow)
+	local unlockIcon = make("ImageLabel", { Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, Image = "",
+		ScaleType = Enum.ScaleType.Fit, Visible = false, ZIndex = 2, LayoutOrder = 2 }, unlockRow)
+	setIcon(unlockIcon, "unlock", function() unlockIcon.Visible = true end)
+	unlock.MouseEnter:Connect(function() tween(unlock, 0.1, { BackgroundTransparency = 0.12 }) end)
+	unlock.MouseLeave:Connect(function() tween(unlock, 0.1, { BackgroundTransparency = 0 }) end)
+	press(unlock, 1.03, 0.96)
+
+	-- Discord button
+	local DW = 150
+	local discordPos = UDim2.fromOffset(math.floor((RW - DW) / 2), 198)
+	local discord = make("TextButton", { Position = discordPos, Size = UDim2.fromOffset(DW, 28),
+		BackgroundColor3 = BTN_DARK, Text = "", AutoButtonColor = false }, right)
+	corner(discord, 8)
+	local dStroke = stroke(discord, Color3.fromRGB(120, 28, 38), 1, 0.1)
+	local discordRow = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, discord)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, discordRow)
+	local discordIcon = make("ImageLabel", { Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Image = "",
+		ScaleType = Enum.ScaleType.Fit, Visible = false, LayoutOrder = 1 }, discordRow)
+	setIcon(discordIcon, "discord", function() discordIcon.Visible = true end)
+	make("TextLabel", { Size = UDim2.fromOffset(0, 18), AutomaticSize = X, BackgroundTransparency = 1, Text = "Discord Server",
+		Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = T.text, LayoutOrder = 2 }, discordRow)
+	discord.MouseEnter:Connect(function()
+		tween(discord, 0.1, { BackgroundColor3 = T.redDeep })
+		tween(dStroke, 0.1, { Color = T.red })
+	end)
+	discord.MouseLeave:Connect(function()
+		tween(discord, 0.1, { BackgroundColor3 = BTN_DARK })
+		tween(dStroke, 0.1, { Color = Color3.fromRGB(120, 28, 38) })
+	end)
+	press(discord, 1.06, 0.94)
+
+	-- opens the invite in the default browser, then the Discord app, then copies it
+	local function openInvite(link)
+		local opened = false
+		pcall(function()
+			game:GetService("GuiService"):OpenBrowserWindow(link)
+			opened = true
+		end)
+		if opened then return "browser" end
+		local helper = openurl or open_url or openbrowser
+		if helper and pcall(helper, link) then return "browser" end
+		local req = (syn and syn.request) or request or http_request or (http and http.request)
+		local code = link:match("discord%.gg/([%w%-_]+)") or link:match("discord%.com/invite/([%w%-_]+)")
+		if req and code then
+			local ok, res = pcall(req, {
+				Url = "http://127.0.0.1:6463/rpc?v=1", Method = "POST",
+				Headers = { ["Content-Type"] = "application/json", ["Origin"] = "https://discord.com" },
+				Body = HttpService:JSONEncode({ cmd = "INVITE_BROWSER", args = { code = code }, nonce = HttpService:GenerateGUID(false) }),
+			})
+			if ok and type(res) == "table" and (res.Success == true or res.StatusCode == 200) then return "app" end
+		end
+		if setclipboard and pcall(setclipboard, link) then return "copied" end
+		return "none"
+	end
+	discord.Activated:Connect(function()
+		if INVITE == "" then
+			toast("info", "Discord Server", "No invite link set.", 4)
+			return
+		end
+		local how = openInvite(INVITE)
+		if how == "browser" then
+			toast("info", "Discord Server", "Opening the invite in your browser...", 4)
+		elseif how == "app" then
+			toast("info", "Discord Server", "Opening the invite in the Discord app...", 4)
+		elseif how == "copied" then
+			toast("info", "Discord Server", "Couldn't open a browser. Invite copied to your clipboard.", 5)
+		else
+			toast("info", "Discord Server", INVITE, 7)
+		end
+	end)
+
+	local function shake()
+		for _, dx in ipairs({ 8, -8, 5, -5, 0 }) do
+			tween(inputFrame, 0.04, { Position = UDim2.fromOffset(dx, 96) })
+			task.wait(0.045)
+		end
+	end
+	local busy = false
+	local function submit()
+		if busy or finished then return end
+		if PASSWORD ~= "" and trim(real):lower() == PASSWORD:lower() then
+			busy = true
+			shared.VexSessionExpiry = os.time() + SECONDS
+			tween(inStroke, 0.15, { Color = GREEN })
+			toast("ok", "Access Granted!", "Welcome! No password needed for " .. fmtNum(SECONDS / 3600) .. " hours.", 6)
+			real = ""
+			render()
+			task.wait(0.35)
+			finish(true)
+		else
+			inStroke.Color = Color3.fromRGB(255, 70, 80)
+			toast("err", "Access Denied", "Incorrect password. Please try again.", 3.5)
+			real = ""
+			render()
+			task.spawn(shake)
+			task.delay(1, function()
+				if inStroke.Parent then inStroke.Color = FIELD_BRD end
+			end)
+		end
+	end
+	unlock.Activated:Connect(submit)
+	box.FocusLost:Connect(function(enter) if enter then submit() end end)
+
+	-- open animation: fade + pop, border spin, right-hand items slide in one by one
+	local function slideIn(o, delay)
+		local p = o.Position
+		o.Position = p + UDim2.fromOffset(30, 0)
+		task.delay(delay, function()
+			if o.Parent then tweenE(o, 0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, { Position = p }) end
+		end)
+	end
+	slideIn(heading, 0.18)
+	slideIn(subtitle, 0.24)
+	slideIn(inputFrame, 0.30)
+	slideIn(unlock, 0.36)
+	slideIn(discord, 0.42)
+	strokeGrad.Rotation = -135
+	tweenE(strokeGrad, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { Rotation = 45 })
+	tweenE(win, 0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { GroupTransparency = 0 })
+	tweenE(pop, 0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Value = 1 })
+
+	done.Event:Wait()
+	done:Destroy()
+	return result
 end
 
 return Lib
