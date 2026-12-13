@@ -35,7 +35,7 @@ local ICONS = {
 	plant = drive("1YlbLDy3-sVqtL50CY7rQn11zvp9F1t8k"),
 	feather = drive("15BjjYZtoman6H_0dC9VXj76qGZXRLFj7"),
 	hammer = drive("1vZl0bmIcfr38mlcEkBewjdZt0mBGLJKs"),
-    lock = drive("1t5l43sjhOsBCJaPiggEb8XI-rspjxcUr"),
+	lock = drive("1t5l43sjhOsBCJaPiggEb8XI-rspjxcUr"),
 	eyeOpen = drive("1Fw0G2sFej1B0a_eS8pk9E-5YlVnWHv7e"),
 	eyeCrossed = drive("1coVBAueONjz7e5XOH9U5qpjiHWWsR8wv"),
 	unlock = drive("1xqEomFdxmu5CA-009eeeCXFNMVLQYoN4"),
@@ -118,11 +118,16 @@ local function mountGui(g)
 	local ok = pcall(function() g.Parent = gethui and gethui() or game:GetService("CoreGui") end)
 	if not ok or not g.Parent then g.Parent = playerGui end
 end
+-- "Vex Hub" -> red "Vex" + white "Hub" (rich text)
+local function brandOf(title)
+	local first, rest = title:match("^(%S+)%s*(.*)$")
+	return string.format('<font color="#E22030">%s</font> <font color="#FFFFFF">%s</font>', first or title, rest or "")
+end
 
 ---------------------------------------------------------------------
 -- Icon download (executor workspace)
 ---------------------------------------------------------------------
-local ICON_DIR, iconAssets = "VexHub", {}
+local ICON_DIR, iconAssets, iconTries = "VexHub", {}, {}
 local function httpGet(url)
 	local ok, res = pcall(function() return game:HttpGet(url) end)
 	if ok and type(res) == "string" and #res > 0 then return res end
@@ -137,6 +142,9 @@ local function urlHash(s)
 	for i = 1, #s do h = (h * 33 + s:byte(i)) % 2147483647 end
 	return tostring(h)
 end
+-- a real PNG always starts with 0x89 "PNG"; anything else is an HTML error page, not an image
+local function isPng(s) return type(s) == "string" and s:sub(1, 4) == "\137PNG" end
+
 local function resolveIcon(key)
 	local c = iconAssets[key]
 	if c ~= nil then return c or nil end
@@ -148,19 +156,37 @@ local function resolveIcon(key)
 	local path = ICON_DIR .. "/" .. key .. "_" .. urlHash(url) .. ".png"
 	local ok, asset = pcall(function()
 		if makefolder and isfolder and not isfolder(ICON_DIR) then makefolder(ICON_DIR) end
+		-- throw away a previously cached bad download
+		if isfile(path) then
+			local okr, content = pcall(readfile, path)
+			if not (okr and isPng(content)) then
+				if delfile then pcall(delfile, path) end
+			end
+		end
 		if not isfile(path) then
 			local body = httpGet(url)
 			if not body then error("download failed") end
+			if not isPng(body) then error("not a png") end
 			writefile(path, body)
 		end
 		return getcustomasset(path)
 	end)
-	iconAssets[key] = (ok and asset) or false
-	return iconAssets[key] or nil
+	if ok and asset then
+		iconAssets[key] = asset
+		return asset
+	end
+	-- allow a few retries instead of failing for the whole session
+	iconTries[key] = (iconTries[key] or 0) + 1
+	if iconTries[key] >= 3 then iconAssets[key] = false end
+	return nil
 end
 local function setIcon(img, key, onLoaded)
 	task.spawn(function()
 		local a = resolveIcon(key)
+		if not a and iconAssets[key] == nil then
+			task.wait(2)
+			a = resolveIcon(key)
+		end
 		if a and img.Parent then
 			img.Image = a
 			if onLoaded then onLoaded() end
@@ -172,6 +198,14 @@ end
 -- Toasts (bottom right)
 ---------------------------------------------------------------------
 local toastGui, toastHolder, toastN = nil, nil, 0
+local activeToasts = {}
+local MAX_TOASTS = 4
+local ACCENT = {
+	ok = Color3.fromRGB(70, 200, 110),
+	err = T.red,
+	warn = Color3.fromRGB(240, 170, 40),
+	info = T.red,
+}
 local function ensureToasts()
 	if toastGui and toastGui.Parent then return toastHolder end
 	toastGui = make("ScreenGui", { Name = "VexHubToasts", ResetOnSpawn = false, DisplayOrder = 2147483647,
@@ -189,14 +223,15 @@ local function toast(kind, title, sub, duration)
 	local holder = ensureToasts()
 	toastN += 1
 	duration = duration or 5
+	local accent = ACCENT[kind] or T.red
 	local W, H = 340, 72
 	local slot = make("Frame", { Size = UDim2.fromOffset(W, 0), BackgroundTransparency = 1, LayoutOrder = toastN }, holder)
 	local card = make("CanvasGroup", { Position = UDim2.fromOffset(W + 60, 0), Size = UDim2.fromOffset(W, H),
 		BackgroundColor3 = Color3.fromRGB(20, 18, 23), BorderSizePixel = 0, GroupTransparency = 1 }, slot)
 	corner(card, 14)
-	stroke(card, T.redLine, 1, 0.4)
-	make("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = T.red, BorderSizePixel = 0 }, card)
-	local ic = make("Frame", { Position = UDim2.fromOffset(22, 16), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = T.red, BorderSizePixel = 0 }, card)
+	stroke(card, accent, 1, 0.55)
+	make("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = accent, BorderSizePixel = 0 }, card)
+	local ic = make("Frame", { Position = UDim2.fromOffset(22, 16), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = accent, BorderSizePixel = 0 }, card)
 	corner(ic, 20)
 	local glyph = kind == "ok" and "✓" or kind == "err" and "×" or kind == "warn" and "!" or "i"
 	local fb = make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack,
@@ -210,17 +245,30 @@ local function toast(kind, title, sub, duration)
 	make("TextLabel", { Position = UDim2.fromOffset(76, 38), Size = UDim2.new(1, -122, 0, 18), BackgroundTransparency = 1,
 		Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = Color3.fromRGB(165, 160, 185), Text = sub or "",
 		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, card)
-	local bar = make("Frame", { Position = UDim2.new(0, 0, 1, -3), Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = T.red,
+	local bar = make("Frame", { Position = UDim2.new(0, 0, 1, -3), Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = accent,
 		BackgroundTransparency = 0.35, BorderSizePixel = 0 }, card)
-	TweenService:Create(bar, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) }):Play()
+
 	local closed = false
 	local function dismiss()
 		if closed then return end
 		closed = true
+		for i, d in ipairs(activeToasts) do
+			if d == dismiss then table.remove(activeToasts, i) break end
+		end
 		tweenE(card, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { Position = UDim2.fromOffset(W + 60, 0), GroupTransparency = 1 })
 		task.delay(0.2, function() if slot.Parent then tween(slot, 0.22, { Size = UDim2.fromOffset(W, 0) }) end end)
 		task.delay(0.46, function() slot:Destroy() end)
 	end
+
+	-- progress bar doubles as the timer: pauses while the mouse is over the toast
+	local barTween = TweenService:Create(bar, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) })
+	barTween:Play()
+	barTween.Completed:Connect(function(state)
+		if state == Enum.PlaybackState.Completed then dismiss() end
+	end)
+	card.MouseEnter:Connect(function() if not closed then barTween:Pause() end end)
+	card.MouseLeave:Connect(function() if not closed then barTween:Play() end end)
+
 	local x = make("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -23, 0, 23), Size = UDim2.fromOffset(22, 22),
 		BackgroundTransparency = 1, Text = "×", Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = T.sub, AutoButtonColor = false }, card)
 	press(x, 1.2, 0.85)
@@ -228,7 +276,13 @@ local function toast(kind, title, sub, duration)
 	tweenE(slot, 0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, { Size = UDim2.fromOffset(W, H) })
 	tweenE(card, 0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Position = UDim2.fromOffset(0, 0) })
 	tween(card, 0.3, { GroupTransparency = 0 })
-	task.delay(duration, dismiss)
+
+	-- cap the stack: the oldest toast leaves when a 5th one arrives
+	activeToasts[#activeToasts + 1] = dismiss
+	if #activeToasts > MAX_TOASTS then
+		local oldest = table.remove(activeToasts, 1)
+		oldest()
+	end
 end
 
 ---------------------------------------------------------------------
@@ -534,9 +588,11 @@ function Container:Keybind(o)
 		c = UserInputService.InputBegan:Connect(function(i)
 			if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
 			c:Disconnect()
+			win._listenConn = nil
 			if i.KeyCode ~= Enum.KeyCode.Escape then obj:Set(i.KeyCode.Name) else b.Text = obj.Value end
 			task.defer(function() win._listening = false end)
 		end)
+		win._listenConn = c   -- kept so Destroy() can clean it up if no key is ever pressed
 	end)
 	return obj
 end
@@ -586,15 +642,34 @@ function Tab:Section(name)
 	local holder = make("Frame", { Name = "Section", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Y, BackgroundTransparency = 1,
 		LayoutOrder = self._n, Visible = false }, self.page)
 	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, holder)
-	local lbl = make("TextLabel", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 16,
-		TextColor3 = T.text, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Bottom, Text = tostring(name),
-		LayoutOrder = 1 }, holder)
+
+	-- clickable header: folds / unfolds the section card
+	local head = make("TextButton", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Text = "",
+		AutoButtonColor = false, LayoutOrder = 1 }, holder)
+	local lbl = make("TextLabel", { Size = UDim2.new(1, -24, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 16,
+		TextColor3 = T.text, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Bottom, Text = tostring(name) }, head)
 	pad(lbl, 2, 0, 0, 4)
+	local arrow = make("TextLabel", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4, 1, -4), Size = UDim2.fromOffset(16, 16),
+		BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = T.sub, Text = "▾" }, head)
+
 	local card = make("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Y, BackgroundColor3 = T.card, BorderSizePixel = 0, LayoutOrder = 2 }, holder)
 	corner(card, 16)
 	stroke(card, T.line, 1, 0.55)
 	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, card)
-	local sec = { Name = tostring(name), Holder = holder, label = lbl, card = card, entries = {}, _rows = 0 }
+
+	local sec = { Name = tostring(name), Holder = holder, label = lbl, card = card, entries = {}, _rows = 0, _open = true, _forceOpen = false }
+	function sec.refresh()
+		local open = sec._open or sec._forceOpen
+		card.Visible = open
+		arrow.Text = open and "▾" or "▸"
+	end
+	head.MouseEnter:Connect(function() tween(arrow, 0.12, { TextColor3 = T.white }) end)
+	head.MouseLeave:Connect(function() tween(arrow, 0.12, { TextColor3 = T.sub }) end)
+	head.Activated:Connect(function()
+		sec._open = not sec._open
+		sec.refresh()
+	end)
+
 	self.Sections[#self.Sections + 1] = sec
 	self._sec = sec
 	return sec
@@ -606,10 +681,11 @@ function Window:Tab(a, b, c)
 	if name == "Home" then return Dummy end
 	local idx = #self.Tabs + 1
 	local tab = setmetatable({ Name = name, Description = desc or "", Sections = {}, _win = self, _idx = idx, _n = 0 }, Tab)
-	tab.page = make("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
-		ScrollBarImageTransparency = 1, CanvasSize = UDim2.new(), AutomaticCanvasSize = Y, Visible = false }, self._content)
+	tab.page = make("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 3, ScrollBarImageColor3 = T.redLine, ScrollBarImageTransparency = 0.3,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Y, Visible = false }, self._content)
 	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, tab.page)
-	pad(tab.page, 4, 4, 4, 16)
+	pad(tab.page, 4, 10, 4, 16)
 
 	local btn = make("TextButton", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = T.white, BackgroundTransparency = 1, Text = "",
 		AutoButtonColor = false, LayoutOrder = idx }, self._list)
@@ -714,13 +790,12 @@ function Window:SelectTab(name)
 		return
 	end
 	local oldPage = self._visiblePage or prev.page
-	local dir = ((self._sortedIndex and 1) or 1)
-	for i, t in ipairs(self._sorted) do
-		if t == tab then dir = 1 end
-	end
 	local ip, np
-	for i, t in ipairs(self._sorted) do if t == prev then ip = i end if t == tab then np = i end end
-	dir = (np and ip and np > ip) and 1 or -1
+	for i, t in ipairs(self._sorted) do
+		if t == prev then ip = i end
+		if t == tab then np = i end
+	end
+	local dir = (np and ip and np > ip) and 1 or -1
 	for _, t in ipairs(self.Tabs) do if t.page ~= oldPage then t.page.Visible = false end end
 	oldPage.Visible = true
 	local cg = self._content
@@ -760,6 +835,9 @@ function Window:_search(q)
 				end
 			end
 			sec.Holder.Visible = anyVis
+			-- while searching, folded sections open so matches are never hidden
+			sec._forceOpen = q ~= ""
+			sec.refresh()
 			pageHas = pageHas or anyVis
 		end
 		tween(t._lbl, 0.2, { TextTransparency = (q ~= "" and not pageHas) and 0.65 or 0 })
@@ -768,6 +846,7 @@ function Window:_search(q)
 			if t == self.Current then curHas = true end
 		end
 	end
+	if self._empty then self._empty.Visible = q ~= "" and first == nil end
 	if q ~= "" and not curHas and first then self:SelectTab(first.Name) end
 end
 
@@ -878,7 +957,7 @@ end
 function Window:Notify(o)
 	o = o or {}
 	local k = ({ Success = "ok", Error = "err", Warning = "warn", Info = "info" })[o.Type or "Info"] or "info"
-	toast(k, tostring(o.Title or "Vex Hub"), tostring(o.Content or ""), o.Duration or 5)
+	toast(k, tostring(o.Title or self._title or "Vex Hub"), tostring(o.Content or ""), o.Duration or 5)
 end
 function Window:SetPalette() end
 
@@ -989,6 +1068,10 @@ function Window:Destroy()
 	self.Destroyed = true
 	self.Visible = false
 	pcall(function() self:_closePopup() end)
+	if self._listenConn then
+		pcall(function() self._listenConn:Disconnect() end)
+		self._listenConn = nil
+	end
 	for _, c in ipairs(self._conns) do pcall(function() c:Disconnect() end) end
 	pcall(function() self.Gui:Destroy() end)
 	task.delay(6.5, function() pcall(function() if toastGui then toastGui:Destroy() toastGui = nil end end) end)
@@ -1001,8 +1084,8 @@ local function buildGui(W, opts)
 	local function track(c) W._conns[#W._conns + 1] = c return c end
 	W.track = track
 	local title = tostring(opts.Title or "Vex Hub")
-	local first, rest = title:match("^(%S+)%s*(.*)$")
-	local brandText = string.format('<font color="#E22030">%s</font> <font color="#FFFFFF">%s</font>', first or title, rest or "")
+	W._title = title
+	local brandText = brandOf(title)
 
 	local gui = make("ScreenGui", { Name = "VexHubUI", ResetOnSpawn = false, DisplayOrder = 2147483646,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true })
@@ -1042,7 +1125,7 @@ local function buildGui(W, opts)
 		toast("info", "UI Minimized", "Press " .. tostring(W._keyName) .. " to open it again.", 3.5)
 	end)
 	winButton("×", 14).Activated:Connect(function()
-		toast("info", "UI Closed", "Vex Hub was unloaded.", 4)
+		toast("info", "UI Closed", W._title .. " was unloaded.", 4)
 		W:Destroy()
 	end)
 	do   -- drag
@@ -1099,6 +1182,11 @@ local function buildGui(W, opts)
 		Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = Color3.fromRGB(176, 172, 196), TextXAlignment = Enum.TextXAlignment.Left, Text = "" }, body)
 	W._content = make("CanvasGroup", { Position = UDim2.fromOffset(236, 72), Size = UDim2.new(1, -252, 1, -86), BackgroundTransparency = 1, BorderSizePixel = 0 }, body)
 
+	-- "no results" message shown while searching finds nothing
+	W._empty = make("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(300, 24),
+		BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = T.sub, Text = "No results found",
+		Visible = false, ZIndex = 5 }, W._content)
+
 	-- sidebar (scrolls when there are many tabs) with the red selector pill behind the tab buttons
 	local sidebar = make("ScrollingFrame", { Position = UDim2.fromOffset(7, 118), Size = UDim2.fromOffset(204, MH - 118 - 62 - 8),
 		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, CanvasSize = UDim2.new(),
@@ -1151,9 +1239,14 @@ local function buildGui(W, opts)
 		BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 6 }, twin)
 	-- copies the window's position / scale onto the grip host (every frame AND right after the window moves)
 	local function syncGrip()
+		if not W._shown then
+			-- hidden or minimized: nothing to keep in sync
+			if twin.Visible then twin.Visible = false end
+			return
+		end
 		twin.Position = main.Position
 		twinScale.Scale = W._scale.Scale
-		twin.Visible = W._shown and not W._minimized and W._pop.Value >= 0.999
+		twin.Visible = not W._minimized and W._pop.Value >= 0.999
 	end
 	W._syncGrip = syncGrip
 	grip.MouseEnter:Connect(function() tween(rs, 0.12, { Transparency = 0 }) end)
@@ -1267,6 +1360,7 @@ function Lib:KeyGate(opts)
 	local PASSWORD = trim(opts.Password)
 	local SECONDS = tonumber(opts.SessionSeconds) or 5 * 3600
 	local INVITE = trim(opts.Discord)
+	local TITLE = tostring(opts.Title or "Vex Hub")
 	if (shared.VexSessionExpiry or 0) - os.time() > 0 then return true end   -- session still valid
 
 	local W, H, DIV_X, RX, RW = 580, 250, 220, 238, 322
@@ -1275,7 +1369,7 @@ function Lib:KeyGate(opts)
 	local FIELD_BRD = Color3.fromRGB(68, 68, 76)
 	local BTN_DARK = Color3.fromRGB(22, 22, 26)
 	local GREEN = Color3.fromRGB(80, 220, 120)
-	local brandText = '<font color="#E22030">Vex</font> <font color="#FFFFFF">Hub</font>'
+	local brandText = brandOf(TITLE)
 
 	local conns, result, finished = {}, false, false
 	local done = Instance.new("BindableEvent")
@@ -1350,7 +1444,7 @@ function Lib:KeyGate(opts)
 	btnClose.MouseLeave:Connect(function() tween(btnClose, 0.1, { BackgroundColor3 = BTN_DARK }) end)
 	press(btnClose, 1.12, 0.88)
 	btnClose.Activated:Connect(function()
-		toast("info", "UI Closed", "Vex Hub was not loaded.", 4)
+		toast("info", "UI Closed", TITLE .. " was not loaded.", 4)
 		finish(false)
 	end)
 
@@ -1545,10 +1639,17 @@ function Lib:KeyGate(opts)
 		end
 	end
 	local busy = false
+	local fails, lockUntil = 0, 0
 	local function submit()
 		if busy or finished then return end
+		-- attempt lockout
+		if os.clock() < lockUntil then
+			toast("warn", "Too many attempts", "Try again in " .. math.ceil(lockUntil - os.clock()) .. "s.", 3)
+			return
+		end
 		if PASSWORD ~= "" and trim(real):lower() == PASSWORD:lower() then
 			busy = true
+			fails = 0
 			shared.VexSessionExpiry = os.time() + SECONDS
 			tween(inStroke, 0.15, { Color = GREEN })
 			toast("ok", "Access Granted!", "Welcome! No password needed for " .. fmtNum(SECONDS / 3600) .. " hours.", 6)
@@ -1557,6 +1658,8 @@ function Lib:KeyGate(opts)
 			task.wait(0.35)
 			finish(true)
 		else
+			fails += 1
+			if fails >= 5 then lockUntil = os.clock() + 15 * (fails - 4) end
 			inStroke.Color = Color3.fromRGB(255, 70, 80)
 			toast("err", "Access Denied", "Incorrect password. Please try again.", 3.5)
 			real = ""
