@@ -1123,49 +1123,108 @@ local function buildGui(W, opts)
 	W._catcher = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 1, Visible = false }, W._overlay)
 	W._catcher.Activated:Connect(function() W:_closePopup() end)
 
-	local twin = make("Frame", { Name = "GripHost", AnchorPoint = main.AnchorPoint, Position = main.Position,
-		Size = UDim2.fromOffset(MW, MH), BackgroundTransparency = 1 }, gui)
-	local twinScale = make("UIScale", { Scale = 1 }, twin)
-	local gbox = make("Frame", { Position = UDim2.new(1, -20, 1, -20), Size = UDim2.fromOffset(34, 34),
-		BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 5 }, twin)
-	local ring = make("Frame", { Position = UDim2.fromOffset(-28, -28), Size = UDim2.fromOffset(56, 56),
-		BackgroundTransparency = 1, ZIndex = 5 }, gbox)
+	
+	-- Resize grip (parented directly to Main so it always follows the window)
+	local gbox = make("Frame", {
+		Name = "GripCurve",
+		Position = UDim2.new(1, -20, 1, -20),
+		Size = UDim2.fromOffset(34, 34),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = 5
+	}, main)
+
+	local ring = make("Frame", {
+		Position = UDim2.fromOffset(-28, -28),
+		Size = UDim2.fromOffset(56, 56),
+		BackgroundTransparency = 1,
+		ZIndex = 5
+	}, gbox)
+
 	corner(ring, 28)
+
 	local rs = stroke(ring, T.white, 2, 0.15)
-	local grip = make("TextButton", { Position = UDim2.new(1, -12, 1, -12), Size = UDim2.fromOffset(36, 36),
-		BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 6 }, twin)
-	track(RunService.RenderStepped:Connect(function()
-		twin.Position = main.Position
-		twinScale.Scale = W._scale.Scale
-		twin.Visible = W._shown and not W._minimized and W._pop.Value >= 0.999
-	end))
-	grip.MouseEnter:Connect(function() tween(rs, 0.12, { Transparency = 0 }) end)
-	grip.MouseLeave:Connect(function() tween(rs, 0.12, { Transparency = 0.15 }) end)
+
+	local grip = make("TextButton", {
+		Name = "GripHit",
+		Position = UDim2.new(1, -12, 1, -12),
+		Size = UDim2.fromOffset(36, 36),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 6
+	}, main)
+
+	grip.MouseEnter:Connect(function()
+		tween(rs, 0.12, { Transparency = 0 })
+	end)
+
+	grip.MouseLeave:Connect(function()
+		tween(rs, 0.12, { Transparency = 0.15 })
+	end)
+
+	-- Resize handling
 	do
-		local resizing, rStart, k0
+		local resizing = false
+		local rStart = nil
+		local k0 = 1
+
 		grip.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				resizing, rStart, k0 = true, i.Position, W._k
+			if i.UserInputType == Enum.UserInputType.MouseButton1
+				or i.UserInputType == Enum.UserInputType.Touch then
+
+				resizing = true
+				rStart = i.Position
+				k0 = W._k
+
 				W:_closePopup()
 			end
 		end)
+
 		track(UserInputService.InputChanged:Connect(function(i)
-			if resizing and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			if not resizing then
+				return
+			end
+
+			if i.UserInputType == Enum.UserInputType.MouseMovement
+				or i.UserInputType == Enum.UserInputType.Touch then
+
 				local d = i.Position - rStart
-				local w, h = MW * k0, MH * k0
+
+				-- Calculate from the original size at the start of dragging
+				local changeX = d.X / (MW * k0)
+				local changeY = d.Y / (MH * k0)
+
+				local newScale = k0 * (1 + (changeX + changeY) / 2)
+
 				local before = W._scale.Scale
-				W._k = k0 * (((w + d.X) / w + (h + d.Y) / h) / 2)
+
+				W._k = newScale
 				W:_applyScale()
-				-- the window is anchored by its center: shift it so the TOP-LEFT corner stays where it is
+
+				-- Keep the top-left corner in the same position
 				local ds = W._scale.Scale - before
+
 				if ds ~= 0 then
 					local pos = main.Position
-					main.Position = UDim2.new(pos.X.Scale, pos.X.Offset + MW * ds / 2, pos.Y.Scale, pos.Y.Offset + MH * ds / 2)
+
+					main.Position = UDim2.new(
+						pos.X.Scale,
+						pos.X.Offset + MW * ds / 2,
+						pos.Y.Scale,
+						pos.Y.Offset + MH * ds / 2
+					)
 				end
 			end
 		end))
+
 		track(UserInputService.InputEnded:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then resizing = false end
+			if i.UserInputType == Enum.UserInputType.MouseButton1
+				or i.UserInputType == Enum.UserInputType.Touch then
+
+				resizing = false
+				rStart = nil
+			end
 		end))
 	end
 
