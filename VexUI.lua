@@ -924,11 +924,6 @@ function Window:_applyScale()
 	self._k = math.clamp(self._k, lo, hi)
 	self._kTarget = math.clamp(self._kTarget or self._k, lo, hi)
 	self._scale.Scale = self._k * self._pop.Value
-	if self._main then
-		local s = self._scale.Scale
-		self._main.Size = UDim2.fromOffset(MW * s, MH * s)
-		self._canvasCorner.CornerRadius = UDim.new(0, RAD * s)
-	end
 	return lo, hi
 end
 
@@ -941,7 +936,7 @@ function Window:_show(on)
 	if on then
 		self.Visible = true
 		main.Visible = true
-		self._canvas.GroupTransparency = 1
+		main.GroupTransparency = 1
 		-- put the sidebar list back exactly where it was before the window was hidden
 		local sb, keep = self._sidebar, self._sbPos
 		if sb and keep then
@@ -953,7 +948,7 @@ function Window:_show(on)
 			end)
 		end
 		self._pop.Value = 0.85
-		tween(self._canvas, 0.3, { GroupTransparency = 0 })
+		tween(main, 0.3, { GroupTransparency = 0 })
 		tweenE(self._pop, 0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Value = 1 })
 		self._stGrad.Rotation = -135
 		tweenE(self._stGrad, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { Rotation = 45 })
@@ -961,7 +956,7 @@ function Window:_show(on)
 		self._sbPos = self._sidebar and self._sidebar.CanvasPosition or nil     -- remember the list position
 		self.Visible = false
 		self:_closePopup()
-		tweenE(self._canvas, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { GroupTransparency = 1 })
+		tweenE(main, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { GroupTransparency = 1 })
 		tweenE(self._pop, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { Value = 0.92 })
 		task.delay(0.22, function() if self._gen == g and not self._shown then main.Visible = false end end)
 	end
@@ -989,11 +984,6 @@ function Window:SetMenuKey(name)
 	end
 end
 
--- puts the window in gethui() / CoreGui so it is drawn above the Roblox escape menu
-function Window:Mount()
-	mountGui(self.Gui)
-end
-
 function Window:Destroy()
 	if self.Destroyed then return end
 	self.Destroyed = true
@@ -1018,23 +1008,17 @@ local function buildGui(W, opts)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true })
 	pcall(function() gui.OnTopOfCoreBlur = true end)      -- stays above the Roblox menu's dark blur
 	W.Gui = gui
-	-- host frame: moved / resized in real pixels (this is what the drag and grip code use as "main")
-	local main = make("Frame", { Name = "Main", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(MW, MH), BackgroundTransparency = 1, BorderSizePixel = 0 }, gui)
+	local main = make("CanvasGroup", { Name = "Main", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(MW, MH), BackgroundTransparency = 1, BorderSizePixel = 0, GroupTransparency = 1 }, gui)
+	corner(main, RAD)
 	W._main = main
-	-- canvas: always exactly as big as the host in real pixels, so it is rendered sharp
-	local canvas = make("CanvasGroup", { Name = "Canvas", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-		BorderSizePixel = 0, GroupTransparency = 1 }, main)
-	W._canvas = canvas
-	W._canvasCorner = make("UICorner", { CornerRadius = UDim.new(0, RAD) }, canvas)
+	W._scale = make("UIScale", { Scale = 1 }, main)
 	W._pop = Instance.new("NumberValue")
 	W._pop.Value = 1
 	track(W._pop.Changed:Connect(function() W:_applyScale() end))
-	W._stGrad = borderGradient(stroke(canvas, T.red, 2, 0), 45)
+	W._stGrad = borderGradient(stroke(main, T.red, 2, 0), 45)
 
-	-- the content is laid out at MW x MH and scaled by the UIScale (text and boxes scale together)
-	local body = make("Frame", { Size = UDim2.fromOffset(MW, MH), BackgroundColor3 = T.white, BorderSizePixel = 0 }, canvas)
-	W._scale = make("UIScale", { Scale = 1 }, body)
+	local body = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = T.white, BorderSizePixel = 0 }, main)
 	corner(body, RAD)
 	gradient(body, Color3.fromRGB(21, 21, 25), Color3.fromRGB(15, 15, 18), 135)
 	make("Frame", { Size = UDim2.fromOffset(SIDE_W, MH), BackgroundColor3 = T.side, BorderSizePixel = 0 }, body)
@@ -1262,7 +1246,7 @@ function Lib:CreateWindow(opts)
 	end)
 	local W = setmetatable({ Tabs = {}, _byName = {}, Destroyed = false, Visible = true, Flags = Lib.Flags, Options = Lib.Options,
 		_conns = {}, _start = os.clock(), _pg = 0, _gen = 0, _swGen = 0, _selGen = 0, _k = 1, _kTarget = 1, _shown = false, _minimized = false,
-		_keyName = (typeof(opts.ToggleKey) == "EnumItem" and opts.ToggleKey.Name) or "K" }, Window)
+		_keyName = (typeof(opts.ToggleKey) == "EnumItem" and opts.ToggleKey.Name) or "RightShift" }, Window)
 	buildGui(W, opts)
 
 	if opts.SettingsTab then
